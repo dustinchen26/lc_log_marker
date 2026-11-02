@@ -1,0 +1,1085 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iDRAC Lifecycle Log 分類標色工具</title>
+<!-- 引入強大的 SheetJS (支援樣式) -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<style>
+  :root{
+    --blue:#1F3864; --blue2:#2E5496; --bg:#f5f7fa; --line:#d0d7de;
+    --ok:#1a7f37; --warn:#9a6700; --err:#cf222e;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; padding:0 0 40px; background:var(--bg);
+    font-family:Arial,"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif;
+    color:#1f2328;
+  }
+  header{
+    background:linear-gradient(135deg,var(--blue),var(--blue2));
+    color:#fff; padding:22px 28px; box-shadow:0 2px 10px rgba(0,0,0,.15);
+  }
+  header h1{margin:0 0 6px; font-size:20px; letter-spacing:.5px;}
+  header p{margin:0; font-size:13px; opacity:.85;}
+  .wrap{max-width:1500px; margin:0 auto; padding:0 24px;}
+  .card{
+    background:#fff; border:1px solid var(--line); border-radius:10px;
+    padding:20px 24px; margin-top:20px; box-shadow:0 1px 3px rgba(0,0,0,.04);
+  }
+  #drop{
+    border:2px dashed #b6c2d1; border-radius:10px; padding:34px 20px; text-align:center;
+    cursor:pointer; transition:.2s; background:#fbfcfe;
+  }
+  #drop:hover,#drop.over{border-color:var(--blue2); background:#eef3fb;}
+  #drop .big{font-size:15px; font-weight:600; color:var(--blue);}
+  #drop .small{font-size:12.5px; color:#6a737d; margin-top:6px;}
+  input[type=file]{display:none;}
+  .opts{display:flex; flex-wrap:wrap; gap:18px; align-items:center; margin-top:16px; font-size:13.5px;}
+  .opts label{display:flex; align-items:center; gap:6px;}
+  select,button{font-family:inherit; font-size:13.5px;}
+  select{padding:5px 8px; border:1px solid var(--line); border-radius:6px; background:#fff;}
+  button{
+    padding:9px 18px; border-radius:7px; border:1px solid transparent; cursor:pointer;
+    font-weight:600; transition:.15s;
+  }
+  button.primary{background:var(--blue); color:#fff;}
+  button.primary:hover{background:var(--blue2);}
+  button.primary:disabled{background:#a9b6c9; cursor:not-allowed;}
+  button.ghost{background:#fff; border-color:var(--line); color:#24292f;}
+  button.ghost:hover{background:#f3f4f6;}
+  #status{margin-top:14px; font-size:13.5px; min-height:20px; line-height:1.5;}
+  .st-err{color:var(--err);} .st-ok{color:var(--ok);} .st-info{color:#57606a;}
+  .summary-grid{display:flex; flex-wrap:wrap; gap:14px;}
+  .kpi{
+    flex:1 1 180px; background:#f6f8fb; border:1px solid var(--line); border-radius:8px;
+    padding:14px 16px;
+  }
+  .kpi .k{font-size:12px; color:#57606a; letter-spacing:.3px;}
+  .kpi .v{font-size:24px; font-weight:700; color:var(--blue); margin-top:4px;}
+  .kpi .v.red{color:var(--err);}
+  .tabs{display:flex; gap:4px; margin-bottom:-1px; flex-wrap:wrap;}
+  .tab{
+    padding:8px 18px; border:1px solid var(--line); border-bottom:none; background:#eef1f5;
+    border-radius:8px 8px 0 0; cursor:pointer; font-size:13px; font-weight:600; color:#57606a;
+  }
+  .tab.active{background:#fff; color:var(--blue);}
+  .tabpane{display:none; border:1px solid var(--line); border-radius:0 8px 8px 8px; background:#fff; padding:16px;}
+  .tabpane.active{display:block;}
+  .tblwrap{max-height:68vh; overflow:auto; border:1px solid var(--line); border-radius:6px;}
+  table.pv{border-collapse:collapse; width:100%; font-size:12px;}
+  table.pv th{
+    position:sticky; top:0; z-index:2; background:var(--blue); color:#fff;
+    padding:6px 8px; text-align:left; white-space:nowrap; font-size:11.5px;
+  }
+  table.pv td{padding:3px 8px; border-bottom:1px solid #eceff2; white-space:nowrap; vertical-align:top;}
+  table.pv td.msg{white-space:normal; min-width:420px; max-width:760px; word-break:break-word;}
+  table.pv tr:hover td{background:#f6f9ff;}
+  table.pv tr:nth-child(even) td{background:#fcfdfe;}
+  table.pv tr:nth-child(even):hover td{background:#f6f9ff;}
+  table.sm{border-collapse:collapse; width:100%; font-size:12.5px;}
+  table.sm th{background:#eef2f8; text-align:left; padding:6px 9px; border-bottom:1px solid var(--line); font-size:12px;}
+  table.sm td{padding:5px 9px; border-bottom:1px solid #eceff2;}
+  .legend-swatch{display:inline-block; width:14px; height:14px; border-radius:3px; border:1px solid rgba(0,0,0,.15); vertical-align:-2px; margin-right:6px;}
+  .hint{font-size:12px; color:#6a737d; margin-top:8px; line-height:1.6;}
+  .toast{position:fixed; right:22px; bottom:22px; background:var(--blue); color:#fff; padding:11px 18px; border-radius:8px; box-shadow:0 4px 16px rgba(0,0,0,.25); font-size:13.5px; opacity:0; transform:translateY(10px); transition:.25s; pointer-events:none;}
+  .toast.show{opacity:1; transform:translateY(0);}
+  .rec-570{color:var(--err); font-weight:700;}
+  code{background:#eef1f5; padding:1px 5px; border-radius:4px; font-size:12px;}
+  
+  #debugContainer { margin-top: 15px; border: 1px solid #444; border-radius: 6px; overflow: hidden; }
+  #debugHeader { background: #333; color: #fff; padding: 8px 12px; font-size: 13px; font-weight: bold; cursor: pointer; display: flex; justify-content: space-between; }
+  #debugLog { height: 180px; overflow-y: auto; background: #1e1e1e; color: #4af626; font-family: Consolas, monospace; font-size: 12px; padding: 10px; margin: 0; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>iDRAC Lifecycle Log 分類標色工具</h1>
+  <p>上傳 Lifecycle Log.csv → 自動分類、標色、BIOS Recovery 關聯分析 → 自動下載 <code style="background:rgba(255,255,255,.18);color:#fff">*_marked.xlsx</code></p>
+</header>
+
+<div class="wrap">
+
+  <div class="card">
+    <div id="drop">
+      <div class="big">點此選擇檔案，或把 Lifecycle Log.csv 拖進來</div>
+      <div class="small">欄位需包含 Timestamp, Sequence, Severity, Event Code, Message（UTF-8 CSV）</div>
+    </div>
+    <input type="file" id="fileInput" accept=".csv,text/csv">
+
+    <div class="opts">
+      <label>標記等級：
+        <select id="showLevel">
+          <option value="1" selected>1 = 只標關鍵事件（預設）</option>
+          <option value="2">2 = 連同 534/563、開關機等相關事件</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="autoDownload" checked> 上傳後自動下載 XLSX</label>
+      <button class="ghost" id="btnDownload" disabled>重新下載 XLSX</button>
+    </div>
+
+    <div id="status" class="st-info"></div>
+    
+    <div id="debugContainer">
+      <div id="debugHeader" onclick="document.getElementById('debugLog').style.display = document.getElementById('debugLog').style.display === 'none' ? 'block' : 'none'">
+        <span>🛠️ 系統執行日誌 (Debug Log)</span>
+        <span style="font-size:11px; opacity:0.7;">點擊展開/收合</span>
+      </div>
+      <pre id="debugLog"></pre>
+    </div>
+  </div>
+
+  <div id="result" style="display:none;">
+    <div class="card">
+      <div class="summary-grid" id="kpis"></div>
+    </div>
+
+    <div class="card">
+      <div class="tabs">
+        <div class="tab active" data-pane="p-summary">Summary</div>
+        <div class="tab" data-pane="p-log">LC Log</div>
+        <div class="tab" data-pane="p-key">Key Events</div>
+        <div class="tab" data-pane="p-legend">Legend</div>
+      </div>
+
+      <div class="tabpane active" id="p-summary"></div>
+      <div class="tabpane" id="p-log"></div>
+      <div class="tabpane" id="p-key"></div>
+      <div class="tabpane" id="p-legend"></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+
+/* ==========================================================================
+   1. 顏色群組與規則設定
+   ========================================================================== */
+const STYLES = {
+  recovery:    { fill:'FFC000', font:'000000', bold:true,  desc:'BIOS Recovery 開始／完成／失敗' },
+  verify570:   { fill:'FFC7CE', font:'C00000', bold:true,  desc:'BiosImgVerifyFail(570)：會觸發 Recovery' },
+  verify:      { fill:null,     font:'000000', bold:false, desc:'BiosImgVerifyFail(534/563/其他)：SPDM 驗證失敗，不擋開機' },
+  bios_update: { fill:'E2EFDA', font:'000000', bold:false, desc:'BIOS 更新 job' },
+  bios_ver:    { fill:'C6E0B4', font:'000000', bold:true,  desc:'BIOS 版本變化（PR36）' },
+  idrac:       { fill:'DDEBF7', font:'000000', bold:false, desc:'iDRAC 更新／重開' },
+  fpga:        { fill:'E4DFEC', font:'000000', bold:false, desc:'FPGA／CPLD 更新' },
+  fw_other:    { fill:'EDEDED', font:'000000', bold:false, desc:'其他元件韌體更新（NIC、SSD…）' },
+  easyrestore: { fill:'F8CBAD', font:'000000', bold:false, desc:'EasyRestore（New system board）' },
+  nvram:       { fill:'FFFF00', font:'000000', bold:false, desc:'NVRAM_CLR jumper，BIOS 設定回預設' },
+  nic:         { fill:'D9E1F2', font:'000000', bold:false, desc:'NIC 裝置出現／消失／版本變化' },
+  job_fail:    { fill:'FCE4D6', font:'C00000', bold:true,  desc:'Job 失敗、更新失敗' },
+  uefi:        { fill:'FFF2CC', font:'000000', bold:false, desc:'其他 UEFI 事件（記憶體、POST 錯誤…）' },
+  power:       { fill:null,     font:'000000', bold:false, desc:'開關機、CPU reset、電源指令' },
+  hw:          { fill:null,     font:'000000', bold:false, desc:'硬體健康（風扇、溫度、電壓、Heater）' },
+  noise:       { fill:null,     font:'A6A6A6', bold:false, desc:'登入、重複訊息、TSR 收集等雜訊' },
+  default:     { fill:null,     font:'000000', bold:false, desc:'未分類' }
+};
+
+function errCode(msg){ const m=/Code (\d+)/.exec(msg); return m ? m[1] : '?'; }
+
+const RULES = [
+  { codes:['UEFI0298','UEFI0299'], label:'BIOS Recovery', style:'recovery', level:1 },
+  { codes:['UEFI0301'], label:'BIOS Recovery Fail', style:'recovery', level:1 },
+  { codes:['SWC5022','SWC5023'], msg:'Code 570', label:'BiosImgVerifyFail(570)', style:'verify570', level:1 },
+  { codes:['SWC5022','SWC5023'], label:(r)=>'BiosImgVerifyFail('+errCode(r.message)+')', style:'verify', level:2 },
+  { codes:'^BAR\\d+', label:'EasyRestore', style:'easyrestore', level:1 },
+  { codes:['UEFI0033'], label:'NVRAM_CLR', style:'nvram', level:2 },
+  { codes:['PR36'], msg:'BIOS firmware', label:'BIOS Version Change', style:'bios_ver', level:1 },
+  { codes:['PR36'], msg:'Current version:NA|Previous version:NA', label:'NIC Inventory Refresh', style:'noise', level:3 },
+  { codes:['PR36'], msg:'E8\\d\\d|Ethernet|NIC', label:'NIC FW Change', style:'nic', level:1 },
+  { codes:['PR7'],  msg:'Ethernet|NIC', label:'NIC Detected', style:'nic', level:1 },
+  { codes:['PR8'],  msg:'Ethernet|NIC', label:'NIC Not Detected', style:'nic', level:1 },
+  { codes:['PR7','PR8','PR36'], label:'Device Change', style:'nic', level:2 },
+  { codes:['JCP042','RED097','SUP0519','SUP0520','SUP0530'], label:'__JOBFAIL__', style:'job_fail', level:1 },
+  { codes:['RED052','RED054','RED110','SUP0516','SUP0518','SUP0563','JCP037','JCP027',
+           'SUP1901','SUP1903','SUP1904','SUP1905','SUP1906','SUP1911','SUP0200',
+           'RED002','RED029','RED030','RED055'], label:'__FWUPDATE__', style:'fw_other', level:2 },
+  { codes:['RAC0182'], label:'iDRAC Reboot', style:'idrac', level:2 },
+  { codes:['SWC9014','SWC9042'], label:'FPGA/CPLD Auth OK', style:'power', level:3 },
+  { codes:['SYS1000'], label:'System ON',  style:'power', level:2 },
+  { codes:['SYS1001'], label:'System OFF', style:'power', level:2 },
+  { codes:['SYS1003'], label:'CPU Reset',  style:'power', level:2 },
+  { codes:['SYS1005'], label:'Host Power-down', style:'power', level:3 },
+  { codes:'^RAC07\\d\\d', label:'Power Command', style:'power', level:2 },
+  { codes:'^UEFI\\d+', label:(r)=>'UEFI('+r.code+')', style:'uefi', level:2 },
+  { codes:'^MEM\\d+',  label:'Memory', style:'uefi', level:2 },
+  { codes:'^(FAN|TMP|VLT|HTR|RDU|LCS|PSU|PWR|AMP|CPU)\\d+',
+    label:(r)=>'HW Health('+(/[A-Z]+/.exec(r.code)||['?'])[0]+')', style:'hw', level:3 },
+  { codes:'^(USR|LOG|SRV|IPA|WRK|SYS3|SYS5|SEC|LIC|DIS|SWC19|SWC01|THRM|JCP0(01|29|36|45)|RAC1195)',
+    label:'', style:'noise', level:3 }
+];
+
+const PKG_RULES = [
+  [/BIOS/i, 'BIOS', n=>{ const m=/_(\d+\.\d+\.\d+)\.EXE/i.exec(n); return m? m[1].replace(/\./g,'') : '?'; }],
+  [/iDRAC/i,'iDRAC',n=>{ const m=/_(X\d+|A\d+)\.EXE/i.exec(n); return m? m[1] : '?'; }],
+  [/FPGA|CPLD/i,'FPGA',n=>{ const m=/_(\d{3})\.\d{3}\.\d{3}/.exec(n); return m? m[1] : '?'; }],
+  [/Network/i,'NIC', n=>{ const m=/_(\d+\.\d+\.\d+(?:\.\d+)?)_/.exec(n); return m? m[1] : '?'; }],
+  [/SSD|NVMe|Express-Flash/i,'SSD', n=>{ const m=/_(\d+\.\d+\.\d+)_/.exec(n); return m? m[1] : '?'; }]
+];
+const COMP_STYLE = { BIOS:'bios_update', iDRAC:'idrac', FPGA:'fpga' };
+
+function compFromPackage(msg){
+  const m = /Downloading the (\S+) update package/.exec(msg);
+  if(!m) return null;
+  const name = m[1];
+  for(const [pat, comp, ver] of PKG_RULES){
+    if(pat.test(name)) return [comp, ver(name)];
+  }
+  return ['FW', name];
+}
+function compFromSup(msg){
+  if(msg.indexOf('PowerEdge BIOS') >= 0){
+    const v = /version (\d+\.\d+\.\d+)/.exec(msg);
+    return ['BIOS', v ? v[1].replace(/\./g,'') : '?'];
+  }
+  if(msg.indexOf('iDRAC') >= 0) return ['iDRAC', null];
+  if(msg.indexOf('FPGA') >= 0 || msg.indexOf('CPLD') >= 0){
+    const v = /version (\d{3})\./.exec(msg);
+    return ['FPGA', v ? v[1] : '?'];
+  }
+  if(msg.indexOf('NIC') >= 0){
+    const v = /version (\S+?)\.?$/.exec(msg);
+    return ['NIC', v ? v[1] : '?'];
+  }
+  if(msg.indexOf('SSD') >= 0 || msg.indexOf('Disk') >= 0) return ['SSD', null];
+  return null;
+}
+function matchRule(row){
+  for(const r of RULES){
+    let ok;
+    if(typeof r.codes === 'string') ok = new RegExp(r.codes).test(row.code);
+    else ok = r.codes.indexOf(row.code) >= 0;
+    if(ok && (!r.msg || new RegExp(r.msg).test(row.message))) return r;
+  }
+  return null;
+}
+
+/* ==========================================================================
+   2. CSV 解析與時間處理
+   ========================================================================== */
+function parseCSV(text){
+  if(text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const rows=[]; let row=[], field='', inQ=false;
+  for(let i=0;i<text.length;i++){
+    const c = text[i];
+    if(inQ){
+      if(c === '"'){
+        if(text[i+1] === '"'){ field += '"'; i++; }
+        else inQ = false;
+      } else field += c;
+    } else {
+      if(c === '"') inQ = true;
+      else if(c === ','){ row.push(field); field=''; }
+      else if(c === '\n'){ row.push(field); rows.push(row); row=[]; field=''; }
+      else if(c === '\r'){ /* skip */ }
+      else field += c;
+    }
+  }
+  if(field !== '' || row.length){ row.push(field); rows.push(row); }
+  return rows;
+}
+
+function tsToMs(s){
+  if(!s) return NaN;
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$/.exec(String(s).trim());
+  if(!m) return NaN;
+  let off = 0;
+  if(m[8] && m[8] !== 'Z'){
+    const om = /([+-])(\d{2}):?(\d{2})/.exec(m[8]);
+    if(om) off = (om[1] === '-' ? -1 : 1) * (parseInt(om[2],10)*60 + parseInt(om[3],10)) * 60000;
+  }
+  const ms = m[7] ? parseInt((m[7]+'000').slice(0,3),10) : 0;
+  return Date.UTC(+m[1], +m[2]-1, +m[3], +m[4], +m[5], +m[6], ms) - off;
+}
+
+function parseLog(text){
+  const raw = parseCSV(text);
+  if(!raw.length) throw new Error('檔案為空');
+  const header = raw[0].map(s=>s.trim());
+  const need = ['Timestamp','Sequence','Severity','Event Code','Message'];
+  const idx = {};
+  for(const k of need){
+    idx[k] = header.indexOf(k);
+    if(idx[k] < 0) throw new Error('缺少欄位：' + k);
+  }
+  const rows = [];
+  for(let i=1;i<raw.length;i++){
+    const r = raw[i];
+    if(!r || r.length === 0) continue;
+    if(r.length === 1 && r[0] === '') continue;
+    const ts = r[idx.Timestamp] != null ? r[idx.Timestamp] : '';
+    if(!ts && !r[idx['Event Code']]) continue;
+    rows.push({
+      timestamp: ts,
+      sequence: parseInt(r[idx.Sequence],10) || 0,
+      severity: r[idx.Severity] != null ? r[idx.Severity] : '',
+      code: r[idx['Event Code']] != null ? r[idx['Event Code']] : '',
+      message: r[idx.Message] != null ? r[idx.Message] : ''
+    });
+  }
+  rows.sort((a,b)=> a.sequence - b.sequence);
+  for(const r of rows) r.t = tsToMs(r.timestamp);
+  return rows;
+}
+
+/* ==========================================================================
+   3. 分類邏輯
+   ========================================================================== */
+function classify(rows){
+  let pending = null;
+  const jidMap = {};
+  const lastVer = {};
+  const fwLabel = (comp,ver)=> ver ? (comp+' Update('+ver+')') : (comp+' Update');
+
+  for(const row of rows){
+    const code = row.code, msg = row.message;
+    const rule = matchRule(row);
+    let label='', style='default', level=2;
+    if(rule){
+      label = (typeof rule.label === 'function') ? rule.label(row) : rule.label;
+      style = rule.style; level = rule.level;
+    }
+
+    const jm = /(JID_\d+|RID_\d+)/.exec(msg);
+    const jid = jm ? jm[1] : null;
+
+    if(label === '__FWUPDATE__'){
+      let comp=null, ver=null;
+      if(code === 'RED110'){
+        const cv = compFromPackage(msg);
+        if(cv){ pending = cv; comp = cv[0]; ver = cv[1]; }
+      } else if((code === 'RED054' || code === 'JCP027' || code === 'JCP037') && jid){
+        if(code === 'RED054' && pending) jidMap[jid] = pending;
+        const m = jidMap[jid];
+        if(m){ comp = m[0]; ver = m[1]; }
+        else if(code === 'RED054' && pending){ comp = pending[0]; ver = pending[1]; }
+      } else if(code === 'SUP0516' || code === 'SUP0518' || code === 'SUP0563' || code === 'SUP0200'){
+        const cv = compFromSup(msg);
+        if(cv){
+          comp = cv[0]; ver = cv[1];
+          if(comp === 'iDRAC' && pending && pending[0] === 'iDRAC') ver = pending[1];
+          if(ver == null) ver = lastVer[comp];
+        }
+      } else if(code.indexOf('SUP19') === 0){
+        if(pending && pending[0] === 'iDRAC'){ comp = pending[0]; ver = pending[1]; }
+      }
+
+      if(comp){
+        lastVer[comp] = ver;
+        label = fwLabel(comp, ver);
+        style = COMP_STYLE[comp] || 'fw_other';
+        level = (comp === 'BIOS' && (code === 'RED110' || code === 'SUP0516' || code === 'SUP0518')) ? 1 : 2;
+      } else {
+        label = 'FW Update'; style = 'fw_other'; level = 3;
+      }
+    } else if(label === '__JOBFAIL__'){
+      const cv = jid ? jidMap[jid] : null;
+      label = cv ? ('Job Fail(' + cv[0] + ')') : 'Job Fail';
+      level = cv ? 1 : 2;
+    } else if(label === 'NIC FW Change'){
+      const pv = /Previous version:([^\s,]+)/.exec(msg);
+      const cv2 = /Current version:([^\s,]+)/.exec(msg);
+      if(pv && cv2 && pv[1] === cv2[1]){
+        label = 'NIC Inventory Refresh'; style = 'noise'; level = 3;
+      } else if(!/E825|Embedded/.test(msg)){
+        level = 2;
+      }
+    }
+
+    row.event = label;
+    row.styleKey = style;
+    row.level = level;
+  }
+
+  rows.forEach((row, i)=>{
+    if(row.code !== 'RED052') return;
+    const end = Math.min(i + 6, rows.length);
+    for(let j = i + 1; j < end; j++){
+      if(rows[j].code === 'RED110'){
+        row.event = rows[j].event;
+        row.styleKey = rows[j].styleKey;
+        row.level = rows[j].level;
+        break;
+      }
+    }
+  });
+
+  rows.forEach((row, i)=>{
+    if(row.code !== 'RAC0182') return;
+    for(let j = i - 1; j > Math.max(i - 15, -1); j--){
+      if(rows[j].event.indexOf('iDRAC Update') === 0){
+        row.event = rows[j].event;
+        break;
+      }
+    }
+  });
+
+  return rows;
+}
+
+function analyzeRecovery(rows, afterHours){
+  afterHours = afterHours || 6;
+  const out = [];
+  const idxStart = [];
+  rows.forEach((r,i)=>{ if(r.code === 'UEFI0298') idxStart.push(i); });
+
+  for(const i of idxStart){
+    const t0 = rows[i].t;
+    const rec = { startSeq: rows[i].sequence, start: rows[i].timestamp };
+
+    rec.triggerCode = ''; rec.triggerTime = '';
+    let trigI = null;
+    for(let j = i - 1; j > Math.max(i - 40, -1); j--){
+      const c = rows[j].code;
+      if(c === 'SWC5022' || c === 'SWC5023'){
+        if(!isNaN(t0) && !isNaN(rows[j].t) && (t0 - rows[j].t) > 600000) break;
+        rec.triggerCode = errCode(rows[j].message);
+        rec.triggerTime = rows[j].timestamp;
+        trigI = j;
+        break;
+      }
+    }
+
+    rec.biosUpdate = ''; rec.secAfterUpdate = '';
+    for(let j = i - 1; j >= 0; j--){
+      if(rows[j].code === 'SUP0518' && rows[j].message.indexOf('BIOS') >= 0){
+        rec.biosUpdate = rows[j].event;
+        if(!isNaN(t0) && !isNaN(rows[j].t)) rec.secAfterUpdate = Math.round((t0 - rows[j].t)/1000);
+        break;
+      }
+    }
+
+    let endI = null;
+    for(let j = i + 1; j < rows.length; j++){
+      if(rows[j].code === 'UEFI0299' || rows[j].code === 'UEFI0301'){ endI = j; break; }
+    }
+    rec.end = (endI !== null) ? rows[endI].timestamp : '';
+    rec.result = (endI !== null) ? (rows[endI].code === 'UEFI0299' ? '完成' : '失敗') : '未結束';
+    rec.duration = '';
+    if(endI !== null && !isNaN(t0) && !isNaN(rows[endI].t)){
+      const s = Math.round((rows[endI].t - t0)/1000);
+      rec.duration = Math.floor(s/60) + 'm' + String(s%60).padStart(2,'0') + 's';
+    }
+
+    const eff = new Map();
+    if(endI !== null){
+      let nxt = rows.length;
+      for(const k of idxStart){ if(k > i){ nxt = k; break; } }
+      for(let j = endI + 1; j < nxt; j++){
+        if(!isNaN(rows[j].t) && !isNaN(t0) && (rows[j].t - t0)/1000 > afterHours*3600) break;
+        const ev = rows[j].event;
+        if(['EasyRestore','NIC Detected','NIC Not Detected','NIC FW Change','BIOS Version Change'].indexOf(ev) >= 0
+           || ev.indexOf('Job Fail') === 0){
+          eff.set(ev, (eff.get(ev) || 0) + 1);
+        }
+      }
+    }
+    rec.effects = eff.size ? [...eff].map(([k,v])=> k + '×' + v).join('、') : '—';
+
+    if(trigI !== null){
+      rows[trigI].level = 1;
+      if(rec.triggerCode !== '570') rows[trigI].styleKey = 'verify570';
+    }
+    out.push(rec);
+  }
+  return out;
+}
+
+/* ==========================================================================
+   4. 使用 SheetJS 構建 XLSX
+   ========================================================================== */
+const FONT_NAME = 'Arial';
+
+function getExcelStyle(styleKey, severity, isHeader = false, customFont = null, customFill = null, align = null) {
+    let s = STYLES[styleKey] || STYLES.default;
+    let fill = s.fill ? s.fill : null;
+    let fontColor = s.font;
+    let bold = s.bold;
+
+    if (severity === 'Critical' && ['noise','recovery','hw'].indexOf(styleKey) < 0) {
+        fontColor = (fontColor === '000000') ? 'FF0000' : fontColor;
+    }
+    
+    if (isHeader) {
+        fill = '1F3864';
+        fontColor = 'FFFFFF';
+        bold = true;
+    }
+    if (customFill) fill = customFill;
+    
+    let styleObj = {
+        font: { name: FONT_NAME, sz: 10, color: { rgb: fontColor }, bold: bold },
+        border: { bottom: { style: 'thin', color: { rgb: 'D9D9D9' } } }
+    };
+
+    if (customFont) {
+       styleObj.font = customFont;
+       if (customFont.color && customFont.color.rgb) styleObj.font.color = { rgb: customFont.color.rgb };
+    }
+
+    if (fill) {
+        styleObj.fill = { patternType: 'solid', fgColor: { rgb: fill } };
+    }
+    if (align) {
+        styleObj.alignment = { horizontal: align };
+    }
+    return styleObj;
+}
+
+function buildExcelWorkbook(rows, recs, srcName) {
+    const wb = XLSX.utils.book_new();
+    const view = rows.slice().sort((a,b)=> b.sequence - a.sequence);
+
+    // 1. Summary Sheet
+    let summaryData = [];
+    summaryData.push(["Lifecycle Log 分類摘要"]);
+    summaryData.push([]);
+    
+    const tagM = /(KNX\d+|[A-Z0-9]{7})[\s_]*-[\s_]*Lifecycle/.exec(srcName);
+    const total = rows.length;
+    const nShow = rows.filter(r=>r.show === 'V').length;
+    const info = [
+        ["來源檔案", srcName],
+        ["Service Tag", tagM ? tagM[1] : ""],
+        ["時間範圍（依 Sequence）", rows[0].timestamp + "  →  " + rows[rows.length-1].timestamp],
+        ["Sequence 範圍", rows[0].sequence + "  –  " + rows[rows.length-1].sequence],
+        ["總筆數", total],
+        ["Show? = V 筆數", nShow]
+    ];
+    for(let i=0; i<info.length; i++) {
+        summaryData.push([info[i][0], info[i][1]]);
+    }
+    
+    summaryData.push([]);
+    summaryData.push(["BIOS Recovery 關聯分析"]);
+    const recCols = ['#','Recovery 開始','Recovery 結束','結果','耗時','Trigger Code','Trigger 時間','前一次 BIOS 更新','更新完成→Recovery (秒)','Recovery 後 6 小時內的影響'];
+    summaryData.push(recCols);
+    
+    if (recs.length === 0) {
+        summaryData.push(['此 log 沒有 BIOS Recovery（UEFI0298）']);
+    } else {
+        recs.forEach((rec, i) => {
+            summaryData.push([
+                i+1, rec.start, rec.end, rec.result, rec.duration, rec.triggerCode,
+                rec.triggerTime, rec.biosUpdate, String(rec.secAfterUpdate), rec.effects
+            ]);
+        });
+    }
+    
+    summaryData.push([]);
+    summaryData.push(["事件計數（靜態數值，無公式）"]);
+    summaryData.push(["Event", "筆數", "Show? = V"]);
+    
+    const evStat = new Map();
+    for(const r of rows){
+        if(!r.event) continue;
+        let e = evStat.get(r.event);
+        if(!e){ e = { level:r.level, style:r.styleKey, n:0, v:0 }; evStat.set(r.event, e); }
+        if(r.level < e.level){ e.level = r.level; e.style = r.styleKey; }
+        e.n++;
+        if(r.show === 'V') e.v++;
+    }
+    const order = [...evStat.entries()].sort((a,b)=>{
+        if(a[1].level !== b[1].level) return a[1].level - b[1].level;
+        return a[0].localeCompare(b[0]);
+    });
+    for(const [ev, st] of order){
+        summaryData.push([ev, st.n, st.v]);
+    }
+    
+    summaryData.push([]);
+    summaryData.push(["韌體更新完成紀錄（SUP0518）"]);
+    summaryData.push(["Timestamp", "Sequence", "Event", "Message"]);
+    for(const r of rows){
+        if(r.code !== 'SUP0518') continue;
+        summaryData.push([r.timestamp, r.sequence, r.event, r.message]);
+    }
+
+    const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
+    
+    // Apply styles to Summary
+    let rowIdx = 0;
+    // Title
+    wsSummary['A1'].s = { font: { name: FONT_NAME, sz: 14, bold: true, color: {rgb: "1F3864"} } };
+    rowIdx = 8; // Recovery title row (0-indexed)
+    
+    for(let r=0; r<summaryData.length; r++) {
+        let row = summaryData[r];
+        if(!row || row.length === 0) continue;
+        
+        // Detect Titles
+        if(row[0] === "BIOS Recovery 關聯分析" || row[0] === "事件計數（靜態數值，無公式）" || row[0] === "韌體更新完成紀錄（SUP0518）") {
+            wsSummary['A' + (r+1)].s = { font: { name: FONT_NAME, sz: 11, bold: true, color: {rgb: "1F3864"} } };
+            continue;
+        }
+        
+        // Detect Headers
+        if(row[0] === "#" || row[0] === "Event" || row[0] === "Timestamp") {
+            for(let c=0; c<row.length; c++) {
+                let cell = XLSX.utils.encode_cell({r: r, c: c});
+                wsSummary[cell].s = getExcelStyle('default', 'Info', true);
+            }
+            continue;
+        }
+        
+        // Apply border/custom styles to content
+        for(let c=0; c<row.length; c++) {
+            let cell = XLSX.utils.encode_cell({r: r, c: c});
+            if (!wsSummary[cell]) continue;
+            
+            // Special styling for Trigger Code 570
+            if (c === 5 && row[0] !== "Event" && row[0] !== "來源檔案" && recs.length > 0 && r > 10 && r < 10 + recs.length) {
+                let is570 = row[c] === '570';
+                wsSummary[cell].s = getExcelStyle('default', 'Info', false, { name: FONT_NAME, sz: 10, bold: true, color: { rgb: is570 ? "C00000" : "000000" } });
+                continue;
+            }
+            
+            // Special styling for Event Count table
+            if (r > summaryData.findIndex(x => x[0] === "Event") + 1 && row.length === 3) {
+                 let st = evStat.get(row[0]);
+                 if (st) {
+                     wsSummary[cell].s = getExcelStyle(st.style, 'Info');
+                     continue;
+                 }
+            }
+            
+            if (!wsSummary[cell].s) {
+                wsSummary[cell].s = getExcelStyle('default', 'Info', false, { name: FONT_NAME, sz: 10, bold: (c===0 && r<8) });
+            }
+        }
+    }
+    
+    wsSummary['!cols'] = [{wch:26},{wch:26},{wch:26},{wch:10},{wch:10},{wch:13},{wch:26},{wch:18},{wch:22},{wch:60}];
+    XLSX.utils.book_append_sheet(wb, wsSummary, "Summary");
+
+    // 2. LC Log & Key Events
+    function createLogSheet(dataRows) {
+        let aoa = [['Timestamp', 'Sequence', 'Severity', 'Show?', 'Event', 'Event Code', 'Message']];
+        for(const r of dataRows) {
+            aoa.push([r.timestamp, r.sequence, r.severity, r.show, r.event, r.code, r.message]);
+        }
+        let ws = XLSX.utils.aoa_to_sheet(aoa);
+        
+        // Header Style
+        for(let c=0; c<7; c++) {
+            let cell = XLSX.utils.encode_cell({r: 0, c: c});
+            ws[cell].s = getExcelStyle('default', 'Info', true);
+        }
+        
+        // Data Style
+        for(let r=0; r<dataRows.length; r++) {
+            let row = dataRows[r];
+            let baseStyle = getExcelStyle(row.styleKey, row.severity);
+            for(let c=0; c<7; c++) {
+                let cell = XLSX.utils.encode_cell({r: r+1, c: c});
+                if(!ws[cell]) continue;
+                ws[cell].s = { ...baseStyle };
+                if (c === 3) {
+                    ws[cell].s.alignment = { horizontal: 'center' };
+                }
+            }
+        }
+        ws['!cols'] = [{wch:26},{wch:10},{wch:13},{wch:7},{wch:24},{wch:11},{wch:110}];
+        ws['!freeze'] = { xSplit: "0", ySplit: "1", topLeftCell: "A2", activePane: "bottomLeft", state: "frozen" };
+        return ws;
+    }
+
+    let wsLog = createLogSheet(view);
+    wsLog['!autofilter'] = { ref: "A1:G" + (view.length + 1) };
+    XLSX.utils.book_append_sheet(wb, wsLog, "LC Log");
+
+    let wsKey = createLogSheet(view.filter(r => r.show === 'V'));
+    wsKey['!autofilter'] = { ref: "A1:G" + (view.filter(r => r.show === 'V').length + 1) };
+    XLSX.utils.book_append_sheet(wb, wsKey, "Key Events");
+
+    // 3. Legend
+    let legendData = [['顏色群組', '說明', '範例 Event']];
+    const ex = {};
+    for(const r of rows){
+        if(!r.event) continue;
+        if(!ex[r.styleKey]) ex[r.styleKey] = new Set();
+        ex[r.styleKey].add(r.event);
+    }
+    for(const k of Object.keys(STYLES)){
+        const s = STYLES[k];
+        legendData.push([k, s.desc, [...(ex[k]||[])].sort().slice(0,4).join('、')]);
+    }
+    legendData.push([]);
+    const notes = [
+        'Show? = V：重要度 1 的事件（Recovery、570、BIOS 更新、EasyRestore、NIC 變化、Job 失敗），以及 Recovery 前的 trigger。',
+        'Severity = Critical 的列為紅字（硬體健康類除外，避免干擾）。',
+        '順序以 Sequence 為準；iDRAC 重開機前後 Timestamp 可能跳動。',
+        '分類規則在 HTML 內的 RULES / STYLES，可自行增修。'
+    ];
+    for(const t of notes) legendData.push([t]);
+
+    let wsLegend = XLSX.utils.aoa_to_sheet(legendData);
+    for(let c=0; c<3; c++) {
+        let cell = XLSX.utils.encode_cell({r: 0, c: c});
+        wsLegend[cell].s = getExcelStyle('default', 'Info', true);
+    }
+    for(let r=1; r<Object.keys(STYLES).length+1; r++) {
+        let k = legendData[r][0];
+        let st = STYLES[k];
+        wsLegend['A' + (r+1)].s = getExcelStyle(k, 'Info');
+        wsLegend['B' + (r+1)].s = getExcelStyle('default', 'Info');
+        wsLegend['C' + (r+1)].s = getExcelStyle('default', 'Info');
+    }
+    wsLegend['!cols'] = [{wch:16},{wch:52},{wch:40}];
+    XLSX.utils.book_append_sheet(wb, wsLegend, "Legend");
+
+    return wb;
+}
+
+/* ==========================================================================
+   5. UI 渲染與事件綁定
+   ========================================================================== */
+let currentRows = null, currentRecs = null, currentWb = null, currentFileName = '';
+let pendingFile = null;
+
+function logDebug(msg){
+  const el = document.getElementById('debugLog');
+  const now = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+  el.innerText += `[${now}] ${msg}\n`;
+  el.scrollTop = el.scrollHeight;
+}
+
+function process(text, fileName, showLevel){
+  logDebug(`開始解析 CSV，長度: ${text.length} 字元`);
+  const rows = parseLog(text);
+  if(!rows.length) throw new Error('沒有解析到任何資料列');
+  logDebug(`解析成功，共 ${rows.length} 筆。進行分類與關聯分析...`);
+
+  classify(rows);
+  const recs = analyzeRecovery(rows);
+  for(const r of rows) r.show = (r.level <= showLevel) ? 'V' : '';
+
+  logDebug(`生成 Excel Workbook 記憶體物件...`);
+  const wb = buildExcelWorkbook(rows, recs, fileName);
+
+  currentRows = rows;
+  currentRecs = recs;
+  currentWb = wb;
+  currentFileName = fileName;
+
+  return { rows, recs, wb };
+}
+
+function downloadFileName(srcName){
+  const stem = srcName.replace(/\.[^.]+$/, '');
+  return stem + '_marked.xlsx';
+}
+
+function escHtml(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function cssFor(styleKey, severity){
+  const s = STYLES[styleKey] || STYLES.default;
+  let color = s.font;
+  if(severity === 'Critical' && ['noise','recovery','hw'].indexOf(styleKey) < 0){
+    color = (color === '000000') ? 'FF0000' : color;
+  }
+  return 'background:' + (s.fill ? '#' + s.fill : 'transparent') + ';color:#' + color + ';font-weight:' + (s.bold ? '600' : '400') + ';';
+}
+
+function renderKpis(rows, recs){
+  const total = rows.length;
+  const nShow = rows.filter(r=>r.show === 'V').length;
+  const nRec = recs.length;
+  const n570 = recs.filter(r=>r.triggerCode === '570').length;
+  const html = [
+    ['總筆數', total, ''],
+    ['Show? = V', nShow, ''],
+    ['BIOS Recovery 次數', nRec, ''],
+    ['Trigger Code 570', n570, n570 ? 'red' : '']
+  ].map(([k,v,cls])=>'<div class="kpi"><div class="k">' + k + '</div><div class="v ' + cls + '">' + v + '</div></div>').join('');
+  document.getElementById('kpis').innerHTML = html;
+}
+
+function renderSummaryPane(rows, recs, srcName){
+  const tagM = /(KNX\d+|[A-Z0-9]{7})[\s_]*-[\s_]*Lifecycle/.exec(srcName);
+  const parts = [];
+  parts.push('<table class="sm"><tbody>');
+  const info = [
+    ['來源檔案', srcName],
+    ['Service Tag', tagM ? tagM[1] : '—'],
+    ['時間範圍（依 Sequence）', rows[0].timestamp + '  →  ' + rows[rows.length-1].timestamp],
+    ['Sequence 範圍', rows[0].sequence + ' – ' + rows[rows.length-1].sequence],
+    ['總筆數', rows.length]
+  ];
+  for(const [a,b] of info){
+    parts.push('<tr><th style="width:230px">' + escHtml(a) + '</th><td>' + escHtml(b) + '</td></tr>');
+  }
+  parts.push('</tbody></table>');
+
+  parts.push('<h3 style="font-size:14px;color:#1F3864;margin:22px 0 10px;">BIOS Recovery 關聯分析</h3>');
+  if(recs.length === 0){
+    parts.push('<div class="hint">此 log 沒有 BIOS Recovery（UEFI0298）事件。</div>');
+  } else {
+    parts.push('<div class="tblwrap" style="max-height:none"><table class="sm"><thead><tr>' +
+      ['#','Recovery 開始','Recovery 結束','結果','耗時','Trigger Code','Trigger 時間','前一次 BIOS 更新','更新完成→Recovery (秒)','之後 6 小時內的影響']
+        .map(t=>'<th>' + t + '</th>').join('') + '</tr></thead><tbody>');
+    recs.forEach((rec,i)=>{
+      parts.push('<tr>' +
+        '<td>' + (i+1) + '</td>' +
+        '<td>' + escHtml(rec.start) + '</td>' +
+        '<td>' + escHtml(rec.end) + '</td>' +
+        '<td>' + escHtml(rec.result) + '</td>' +
+        '<td>' + escHtml(rec.duration) + '</td>' +
+        '<td class="' + (rec.triggerCode === '570' ? 'rec-570' : '') + '">' + escHtml(rec.triggerCode) + '</td>' +
+        '<td>' + escHtml(rec.triggerTime) + '</td>' +
+        '<td>' + escHtml(rec.biosUpdate) + '</td>' +
+        '<td>' + escHtml(String(rec.secAfterUpdate)) + '</td>' +
+        '<td>' + escHtml(rec.effects) + '</td>' +
+      '</tr>');
+    });
+    parts.push('</tbody></table></div>');
+  }
+
+  const evStat = new Map();
+  for(const r of rows){
+    if(!r.event) continue;
+    let e = evStat.get(r.event);
+    if(!e){ e = { level:r.level, style:r.styleKey, n:0, v:0 }; evStat.set(r.event, e); }
+    if(r.level < e.level){ e.level = r.level; e.style = r.styleKey; }
+    e.n++;
+    if(r.show === 'V') e.v++;
+  }
+  const order = [...evStat.entries()].sort((a,b)=>{
+    if(a[1].level !== b[1].level) return a[1].level - b[1].level;
+    return a[0].localeCompare(b[0]);
+  });
+
+  parts.push('<h3 style="font-size:14px;color:#1F3864;margin:22px 0 10px;">事件計數</h3>');
+  parts.push('<div class="tblwrap" style="max-height:420px"><table class="sm"><thead><tr><th>Event</th><th>筆數</th><th>Show? = V</th></tr></thead><tbody>');
+  for(const [ev, st] of order){
+    const s = STYLES[st.style] || STYLES.default;
+    const bg = s.fill ? ' style="background:#' + s.fill + ';color:#' + s.font + ';"' : '';
+    parts.push('<tr><td' + bg + '>' + escHtml(ev) + '</td><td>' + st.n + '</td><td>' + st.v + '</td></tr>');
+  }
+  parts.push('</tbody></table></div>');
+
+  document.getElementById('p-summary').innerHTML = parts.join('');
+}
+
+function renderLogPane(el, view, limit){
+  const list = (limit && view.length > limit) ? view.slice(0, limit) : view;
+  const parts = [];
+  if(limit && view.length > limit){
+    parts.push('<div class="hint" style="margin-bottom:10px;color:#9a6700;">畫面上僅顯示前 ' + limit + ' 筆（共 ' + view.length + ' 筆），完整內容請下載 XLSX。</div>');
+  }
+  parts.push('<div class="tblwrap"><table class="pv"><thead><tr>' +
+    ['Timestamp','Sequence','Severity','Show?','Event','Event Code','Message']
+      .map(t=>'<th>' + t + '</th>').join('') + '</tr></thead><tbody>');
+  for(const r of list){
+    const s = cssFor(r.styleKey, r.severity);
+    parts.push('<tr>' +
+      '<td style="' + s + '">' + escHtml(r.timestamp) + '</td>' +
+      '<td style="' + s + '">' + r.sequence + '</td>' +
+      '<td style="' + s + '">' + escHtml(r.severity) + '</td>' +
+      '<td style="' + s + 'text-align:center;">' + (r.show ? 'V' : '') + '</td>' +
+      '<td style="' + s + '">' + escHtml(r.event) + '</td>' +
+      '<td style="' + s + '">' + escHtml(r.code) + '</td>' +
+      '<td class="msg" style="' + s + '">' + escHtml(r.message) + '</td>' +
+    '</tr>');
+  }
+  parts.push('</tbody></table></div>');
+  el.innerHTML = parts.join('');
+}
+
+function renderLegendPane(rows){
+  const ex = {};
+  for(const r of rows){
+    if(!r.event) continue;
+    if(!ex[r.styleKey]) ex[r.styleKey] = new Set();
+    ex[r.styleKey].add(r.event);
+  }
+  const parts = [];
+  parts.push('<table class="sm"><thead><tr><th>顏色群組</th><th>說明</th><th>範例 Event</th></tr></thead><tbody>');
+  for(const k of Object.keys(STYLES)){
+    const s = STYLES[k];
+    const sw = s.fill
+      ? '<span class="legend-swatch" style="background:#' + s.fill + '"></span>'
+      : '<span class="legend-swatch" style="background:#fff"></span>';
+    const color = '#' + s.font;
+    parts.push('<tr><td>' + sw + '<span style="color:' + color + ';font-weight:' + (s.bold ? '600' : '400') + ';">' + escHtml(k) + '</span></td>' +
+               '<td>' + escHtml(s.desc) + '</td>' +
+               '<td>' + escHtml([...(ex[k]||[])].sort().slice(0,4).join('、')) + '</td></tr>');
+  }
+  parts.push('</tbody></table>');
+  parts.push('<div class="hint">' +
+    '• <b>Show? = V</b>：重要度 1 的事件（Recovery、570、BIOS 更新、EasyRestore、NIC 變化、Job 失敗），以及 Recovery 前的 trigger。<br>' +
+    '• <b>Severity = Critical</b> 的列為紅字（硬體健康類除外，避免干擾）。<br>' +
+    '• 順序以 <b>Sequence</b> 為準；iDRAC 重開機前後 Timestamp 可能跳動。<br>' +
+    '• 分類規則定義在此 HTML 內的 <code>RULES</code> / <code>STYLES</code>，可自行增修。' +
+  '</div>');
+  document.getElementById('p-legend').innerHTML = parts.join('');
+}
+
+const PREVIEW_LIMIT = 6000;
+
+function renderAll(){
+  const rows = currentRows;
+  const recs = currentRecs;
+  const view = rows.slice().sort((a,b)=> b.sequence - a.sequence);
+  renderKpis(rows, recs);
+  renderSummaryPane(rows, recs, currentFileName);
+  renderLogPane(document.getElementById('p-log'), view, PREVIEW_LIMIT);
+  renderLogPane(document.getElementById('p-key'), view.filter(r=>r.show === 'V'), PREVIEW_LIMIT);
+  renderLegendPane(rows);
+  document.getElementById('result').style.display = '';
+}
+
+const dropEl = document.getElementById('drop');
+const fileInput = document.getElementById('fileInput');
+const btnDownload = document.getElementById('btnDownload');
+const statusEl = document.getElementById('status');
+const showLevelEl = document.getElementById('showLevel');
+const autoDownloadEl = document.getElementById('autoDownload');
+
+function setStatus(msg, cls){
+  statusEl.className = cls || 'st-info';
+  statusEl.textContent = msg;
+}
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(()=> t.classList.remove('show'), 2200);
+}
+
+dropEl.addEventListener('click', ()=> fileInput.click());
+dropEl.addEventListener('dragover', e=>{ e.preventDefault(); dropEl.classList.add('over'); });
+dropEl.addEventListener('dragleave', ()=> dropEl.classList.remove('over'));
+dropEl.addEventListener('drop', e=>{
+  e.preventDefault();
+  dropEl.classList.remove('over');
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  if(f) takeFile(f);
+});
+fileInput.addEventListener('change', e=>{
+  const f = e.target.files && e.target.files[0];
+  if(f) takeFile(f);
+  fileInput.value = '';
+});
+
+function doDownload(silent){
+  if(!currentWb) return false;
+  try{
+    setStatus('正在導出 XLSX...', 'st-info');
+    logDebug('--- 開始導出 XLSX ---');
+    
+    const name = downloadFileName(currentFileName);
+    XLSX.writeFile(currentWb, name);
+    
+    logDebug('--- 導出完畢 ---');
+    if(!silent) toast('已開始下載 ' + name);
+    return true;
+  } catch(err){
+    console.error(err);
+    logDebug(`[錯誤] 導出失敗: ${err.message}`);
+    setStatus('產生 XLSX 失敗：' + err.message, 'st-err');
+    return false;
+  }
+}
+
+function runConversion(file, auto){
+  return new Promise((resolve, reject)=>{
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      let res;
+      try{
+        document.getElementById('debugLog').innerText = '';
+        const t0 = performance.now();
+        const showLevel = parseInt(showLevelEl.value, 10) || 1;
+        
+        logDebug(`讀取檔案: ${file.name}`);
+        res = process(reader.result, file.name, showLevel);
+        renderAll();
+        res.elapsed = ((performance.now() - t0) / 1000).toFixed(2);
+        
+        logDebug(`分析完成，預覽已更新。共 ${res.rows.length} 筆資料，耗時 ${res.elapsed} 秒。`);
+      } catch(err){
+        logDebug(`[錯誤] 轉換失敗: ${err.message}`);
+        reject(err);
+        return;
+      }
+
+      btnDownload.disabled = false;
+      const nShow = res.rows.filter(r=>r.show === 'V').length;
+      const n570 = res.recs.filter(r=>r.triggerCode === '570').length;
+      const summary = '完成：' + res.rows.length + ' 筆，Show? = V ' + nShow + ' 筆，BIOS Recovery ' +
+                      res.recs.length + ' 次（trigger 570：' + n570 + '）';
+
+      if(auto){
+        setStatus(summary + '；正在下載…', 'st-info');
+        setTimeout(()=>{
+          const ok = doDownload(false);
+          setStatus(ok ? summary + '；已下載 XLSX。' : summary + '；下載失敗。', ok ? 'st-ok' : 'st-err');
+          resolve(res);
+        }, 60);
+      } else {
+        setStatus(summary + '；可按「重新下載 XLSX」取得檔案。', 'st-ok');
+        resolve(res);
+      }
+    };
+    reader.onerror = ()=> {
+      logDebug('[錯誤] FileReader 無法讀取檔案。');
+      reject(new Error('讀取檔案失敗'));
+    };
+    reader.readAsText(file, 'UTF-8');
+  });
+}
+
+function takeFile(f){
+  if(!/\.csv$/i.test(f.name)){
+    setStatus('請上傳 .csv 檔（目前檔名：' + f.name + '）', 'st-err');
+    return;
+  }
+  pendingFile = f;
+  btnDownload.disabled = true;
+  document.getElementById('result').style.display = 'none';
+  dropEl.querySelector('.big').textContent = '已選擇：' + f.name;
+  dropEl.querySelector('.small').textContent = (f.size/1024).toFixed(1) + ' KB — 自動轉換中…';
+  setStatus('讀取並分析中…', 'st-info');
+
+  runConversion(f, autoDownloadEl.checked).catch(err=>{
+    console.error(err);
+    setStatus('轉換失敗：' + err.message, 'st-err');
+  });
+}
+
+showLevelEl.addEventListener('change', ()=>{
+  if(pendingFile && currentRows){
+    setStatus('依新的標記等級重新分析中…', 'st-info');
+    runConversion(pendingFile, false).catch(err=>{
+      console.error(err);
+      setStatus('重新分析失敗：' + err.message, 'st-err');
+    });
+  }
+});
+
+btnDownload.addEventListener('click', ()=>{
+  if(doDownload(false)) setStatus('已重新下載 XLSX。', 'st-ok');
+});
+
+document.querySelectorAll('.tab').forEach(tab=>{
+  tab.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    document.querySelectorAll('.tabpane').forEach(p=>p.classList.remove('active'));
+    tab.classList.add('active');
+    const pane = document.getElementById(tab.dataset.pane);
+    if(pane) pane.classList.add('active');
+  });
+});
+</script>
+</body>
+</html>
+```
