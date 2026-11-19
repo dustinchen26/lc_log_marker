@@ -6,6 +6,74 @@
 <title>iDRAC Lifecycle Log 分類標色工具</title>
 <!-- 引入支援樣式的 SheetJS -->
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script>
+
+/* =========================================================================
+ * Lifecycle Log 表頭相容層
+ * -------------------------------------------------------------------------
+ * 允許兩種 CSV 格式：
+ *   - PowerEdge XR9700 : Sequence, Timestamp, Agent, Event Code, Severity, Message
+ *   - LNNTC41          : Sequence Number, Timestamp, Agent, Event Code, Severity, Message, Raw
+ * 自動處理 BOM (\uFEFF)、大小寫、空格/底線/橫線、常見同義詞
+ * ========================================================================= */
+(function () {
+  var __norm = function (s) {
+    return String(s == null ? '' : s)
+      .replace(/^\uFEFF/, '')
+      .replace(/[\s_\-]+/g, '')
+      .toLowerCase();
+  };
+  var __alias = {
+    'sequencenumber': 'sequence', 'seq': 'sequence', 'seqno': 'sequence',
+    'time': 'timestamp', 'datetime': 'timestamp', 'date/time': 'timestamp',
+    'source': 'agent', 'component': 'agent', 'device': 'agent',
+    'eventcode': 'eventcode', 'code': 'eventcode', 'event': 'eventcode',
+    'level': 'severity', 'leveltype': 'severity',
+    'description': 'message', 'text': 'message', 'msg': 'message',
+    'rawdata': 'raw'
+  };
+  var __canon = function (s) { var n = __norm(s); return __alias[n] || n; };
+
+  window.__normHeader = __norm;
+  window.__pickHeader = function (headers, aliases) {
+    if (!Array.isArray(headers)) return -1;
+    var normed = headers.map(__norm);
+    for (var k = 0; k < aliases.length; k++) {
+      var i = normed.indexOf(__norm(aliases[k]));
+      if (i >= 0) return i;
+    }
+    for (var k2 = 0; k2 < aliases.length; k2++) {
+      var na = __norm(aliases[k2]);
+      if (!na) continue;
+      for (var i2 = 0; i2 < normed.length; i2++) {
+        var h = normed[i2];
+        if (h && (h === na || h.indexOf(na) >= 0 || na.indexOf(h) >= 0)) return i2;
+      }
+    }
+    return -1;
+  };
+
+  /* 讓原本寫死的 __pickHeader(headers, ['Sequence', 'Sequence Number', 'SequenceNumber', 'Seq', 'SeqNo']) 也能命中 'Sequence Number' */
+  var __origIndexOf = Array.prototype.indexOf;
+  Array.prototype.indexOf = function (v, from) {
+    var r = __origIndexOf.call(this, v, from);
+    if (r >= 0) return r;
+    if (typeof v !== 'string') return r;
+    if (!this.length || this.length > 100) return r;
+    if (typeof this[0] !== 'string') return r;
+    var cv = __canon(v);
+    for (var i = (from == null ? 0 : from); i < this.length; i++) {
+      if (typeof this[i] === 'string' && __canon(this[i]) === cv) return i;
+    }
+    return r;
+  };
+  Array.prototype.includes = function (v, from) {
+    return this.indexOf(v, from) >= 0;
+  };
+})();
+/* === end patch === */
+
+</script>
 <style>
   :root{
     --blue:#1F3864; --blue2:#2E5496; --bg:#f5f7fa; --line:#d0d7de;
@@ -301,12 +369,36 @@ function tsToMs(s){
 function parseLog(text){
   const raw = parseCSV(text);
   if(!raw.length) throw new Error('檔案為空');
-  const header = raw[0].map(s=>s.trim());
-  const need = ['Timestamp','Sequence','Severity','Event Code','Message'];
+
+  // 表頭前處理：去 BOM、去頭尾空白
+  const header = raw[0].map(s => String(s == null ? '' : s).replace(/^\uFEFF/, '').trim());
+
+  // 表頭同義字（不同機型 / iDRAC 版本的欄位命名可能不同）
+  const fieldAliases = {
+    Timestamp:    ['Timestamp', 'Time', 'DateTime', 'Date/Time', 'EventTime', 'Event Time'],
+    Sequence:     ['Sequence', 'Sequence Number', 'SequenceNumber', 'Seq', 'SeqNo', 'Seq No'],
+    Severity:     ['Severity', 'Level', 'LevelType', 'Priority'],
+    'Event Code': ['Event Code', 'EventCode', 'Code', 'Event'],
+    Message:      ['Message', 'Description', 'Description Text', 'Text', 'Msg']
+  };
   const idx = {};
-  for(const k of need){
-    idx[k] = header.indexOf(k);
-    if(idx[k] < 0) throw new Error('缺少欄位：' + k);
+  for (const k of Object.keys(fieldAliases)) {
+    // 1) 精確比對
+    let i = header.indexOf(k);
+    // 2) 相容層（BOM / 大小寫 / 空白 / 底線 / 同義詞）
+    if (i < 0 && typeof window.__pickHeader === 'function') {
+      i = window.__pickHeader(header, fieldAliases[k]);
+    }
+    // 3) 最後手段：自行正規化比對
+    if (i < 0) {
+      const norm = s => String(s == null ? '' : s).replace(/^\uFEFF/, '').replace(/[\s_\-]+/g, '').toLowerCase();
+      const wanted = fieldAliases[k].map(norm);
+      i = header.findIndex(h => wanted.indexOf(norm(h)) >= 0);
+    }
+    if (i < 0) {
+      throw new Error('缺少欄位：' + k + '（讀到的表頭：' + header.join(' | ') + '）');
+    }
+    idx[k] = i;
   }
   const rows = [];
   for(let i=1;i<raw.length;i++){
