@@ -1,4 +1,4 @@
-# iDRAC Lifecycle Log 分類標色與分析工具
+# Lifecycle Log.csv標色工具
 
 ## 使用方法
 
